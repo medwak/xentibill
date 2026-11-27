@@ -1,0 +1,23 @@
+{
+    "name": "medwak/xentibill",
+    "description": "XentiBill - ISP billing and network control for MikroTik PPPoE and Hotspot networks (M-Pesa + FreeRADIUS)",
+    "type": "project",
+    "license": "proprietary",
+    "require": {
+        "php": ">=8.2",
+        "ext-pdo": "*",
+        "ext-pdo_pgsql": "*",
+        "ext-curl": "*",
+        "ext-sodium": "*",
+        "ext-mbstring": "*"
+    },
+    "autoload": {
+        "psr-4": {
+            "Xentibill\\": "src/"
+        }
+    },
+    "scripts": {
+        "test": "php tests/run.php",
+        "migrate": "php bin/xentibill migrate"
+    }
+}

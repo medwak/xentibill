@@ -1,0 +1,53 @@
+# XentiBill rlm_sql configuration (FreeRADIUS 3.2, PostgreSQL)
+# Installed as mods-available/sql and symlinked into mods-enabled.
+sql {
+	dialect = "postgresql"
+	driver = "rlm_sql_postgresql"
+
+	postgresql {
+		send_application_name = yes
+	}
+
+	server = "$ENV{DB_HOST}"
+	port = $ENV{DB_PORT}
+	login = "$ENV{DB_USER}"
+	password = "$ENV{DB_PASS}"
+	radius_db = "$ENV{DB_NAME}"
+
+	acct_table1 = "radacct"
+	acct_table2 = "radacct"
+	postauth_table = "radpostauth"
+
+	# Live views computed from the billing tables (database/migrations/002_radius.sql)
+	authcheck_table = "radius_check"
+	authreply_table = "radius_reply"
+	client_table = "radius_nas"
+
+	# Package policy is already in radius_reply, so no group lookups.
+	read_groups = no
+	groupcheck_table = "radgroupcheck"
+	groupreply_table = "radgroupreply"
+	usergroup_table = "radusergroup"
+
+	# Routers (NAS clients) are loaded from radius_nas at startup.
+	# New routers are also picked up without a restart by sites-available/xentibill-dynamic-clients.
+	read_clients = yes
+
+	delete_stale_sessions = yes
+
+	pool {
+		start = 2
+		min = 2
+		max = 16
+		spare = 4
+		uses = 0
+		retry_delay = 30
+		lifetime = 0
+		idle_timeout = 60
+		max_retries = 5
+	}
+
+	group_attribute = "SQL-Group"
+
+	$INCLUDE ${modconfdir}/${.:name}/main/${dialect}/queries.conf
+}

@@ -1,0 +1,27 @@
+# XentiBill: any router on the WireGuard subnet is looked up in the radius_nas view on its first
+# packet, so routers added in the dashboard work without restarting FreeRADIUS.
+# Unknown source addresses get no client definition and their packets are dropped.
+
+client xentibill_vpn {
+	ipaddr = $ENV{WG_SUBNET}
+	dynamic_clients = xentibill_dynamic_clients
+	lifetime = 600
+}
+
+server xentibill_dynamic_clients {
+	authorize {
+		if ("%{sql: SELECT nasname FROM radius_nas WHERE nasname = '%{Packet-Src-IP-Address}'}") {
+			update control {
+				&FreeRADIUS-Client-IP-Address = "%{Packet-Src-IP-Address}"
+				&FreeRADIUS-Client-Require-MA = no
+				&FreeRADIUS-Client-Shortname = "%{sql: SELECT shortname FROM radius_nas WHERE nasname = '%{Packet-Src-IP-Address}'}"
+				&FreeRADIUS-Client-Secret = "%{sql: SELECT secret FROM radius_nas WHERE nasname = '%{Packet-Src-IP-Address}'}"
+				&FreeRADIUS-Client-NAS-Type = "other"
+			}
+			ok
+		}
+		else {
+			reject
+		}
+	}
+}

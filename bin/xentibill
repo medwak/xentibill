@@ -1,0 +1,102 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+require dirname(__DIR__) . '/src/bootstrap.php';
+
+use Xentibill\Core\Crypto;
+use Xentibill\Core\Db;
+use Xentibill\Core\Migrator;
+use Xentibill\Jobs\Tasks;
+use Xentibill\Jobs\Worker;
+use Xentibill\Services\Network\WireGuard;
+use Xentibill\Services\TenantRegistration;
+
+$cmd = $argv[1] ?? 'help';
+$args = array_slice($argv, 2);
+
+function opt(array $args, string $name, ?string $default = null): ?string
+{
+    foreach ($args as $a) {
+        if (str_starts_with($a, "--$name=")) {
+            return substr($a, strlen($name) + 3);
+        }
+        if ($a === "--$name") {
+            return '1';
+        }
+    }
+    return $default;
+}
+
+try {
+    switch ($cmd) {
+        case 'key:generate':
+            echo 'APP_KEY=' . Crypto::generateKey() . "\n";
+            break;
+
+        case 'migrate':
+            $applied = (new Migrator(Db::get(), XB_ROOT . '/database/migrations'))->migrate();
+            echo $applied ? 'Applied: ' . implode(', ', $applied) . "\n" : "Nothing to migrate.\n";
+            break;
+
+        case 'worker':
+            $once = opt($args, 'once') !== null;
+            echo "XentiBill worker started\n";
+            $n = Worker::run(opt($args, 'queue', 'default'), 0, $once);
+            echo "Processed $n jobs\n";
+            break;
+
+        case 'schedule':
+            $ran = (new Tasks())->runDue();
+            if ($ran) {
+                echo date('c') . ' ran: ' . implode(', ', $ran) . "\n";
+            }
+            break;
+
+        case 'task':
+            $name = $args[0] ?? throw new InvalidArgumentException('Usage: task <name>');
+            $result = (new Tasks())->run($name);
+            echo json_encode($result) . "\n";
+            break;
+
+        case 'tenant:create':
+            $id = (new TenantRegistration())->register(
+                (string) opt($args, 'name'),
+                (string) opt($args, 'owner'),
+                (string) opt($args, 'email'),
+                (string) opt($args, 'password'),
+                opt($args, 'phone')
+            );
+            echo "Created tenant #$id\n";
+            break;
+
+        case 'wg:keypair':
+            $k = WireGuard::keypair();
+            echo "PrivateKey = {$k['private']}\nPublicKey  = {$k['public']}\n";
+            break;
+
+        case 'wg:peers':
+            echo 'Wrote ' . WireGuard::writeHubPeers() . "\n";
+            break;
+
+        default:
+            echo <<<TXT
+            XentiBill CLI
+
+              key:generate                 Print a new APP_KEY
+              migrate                      Apply database migrations
+              worker [--once]              Process background jobs (payments, SMS, disconnects)
+              schedule                     Run due periodic tasks (call from cron every minute)
+              task <name>                  Run one task now: expiry, fup, reminders, reconcile,
+                                           stale_stk, router_health, wireguard, cleanup
+              tenant:create --name= --owner= --email= --password= [--phone=]
+              wg:keypair                   Generate a WireGuard key pair (for the hub)
+              wg:peers                     Write router peers for the WireGuard hub
+
+            TXT;
+    }
+} catch (Throwable $e) {
+    fwrite(STDERR, 'Error: ' . $e->getMessage() . "\n");
+    exit(1);
+}

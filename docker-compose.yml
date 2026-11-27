@@ -1,0 +1,92 @@
+# XentiBill stack.
+#
+# The WireGuard hub runs on the HOST (wg-quick), so routers reach the host at WG_HUB_IP.
+# radius, worker and scheduler use host networking so they can see the WireGuard interface
+# (RADIUS from routers, CoA/disconnect and RouterOS API to routers). They reach PostgreSQL on
+# 127.0.0.1:5432, which the db service publishes on localhost only.
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-xentibill}
+      POSTGRES_USER: ${DB_USER:-xentibill}
+      POSTGRES_PASSWORD: ${DB_PASS:?set DB_PASS in .env}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-xentibill}"]
+      interval: 5s
+      retries: 10
+
+  php:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DB_HOST: db
+    volumes:
+      - ./storage:/var/www/storage
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+    volumes:
+      - ./docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./public:/var/www/public:ro
+    depends_on:
+      - php
+
+  worker:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DB_HOST: 127.0.0.1
+    network_mode: host
+    command: ["php", "bin/xentibill", "worker"]
+    volumes:
+      - ./storage:/var/www/storage
+    depends_on:
+      db:
+        condition: service_healthy
+
+  scheduler:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DB_HOST: 127.0.0.1
+    network_mode: host
+    command: ["sh", "-c", "while true; do php bin/xentibill schedule; sleep 60; done"]
+    volumes:
+      - ./storage:/var/www/storage
+    depends_on:
+      db:
+        condition: service_healthy
+
+  radius:
+    build: ./docker/freeradius
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      DB_HOST: 127.0.0.1
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME:-xentibill}
+      DB_USER: ${DB_USER:-xentibill}
+      DB_PASS: ${DB_PASS}
+      WG_SUBNET: ${WG_SUBNET:-10.100.0.0/16}
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  dbdata:

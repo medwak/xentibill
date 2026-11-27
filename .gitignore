@@ -1,0 +1,9 @@
+/vendor/
+.env
+/storage/logs/*
+!/storage/logs/.gitkeep
+/storage/wireguard/*
+!/storage/wireguard/.gitkeep
+.DS_Store
+.idea/
+.vscode/
